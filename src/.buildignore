@@ -1,0 +1,14 @@
+# Build Configuration - Blacklist Mode
+# Add file/folder names to EXCLUDE from being copied to docker/
+# One item per line, relative to src/community/
+# Lines starting with # are comments
+
+# ======================= Exclude List =======================
+certbot
+docker-compose-template.yaml
+docker-compose.middleware.yaml
+docker-compose.png
+generate_docker_compose
+middleware.env.example
+nginx
+tests

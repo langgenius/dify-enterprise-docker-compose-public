@@ -1,0 +1,272 @@
+(cors) {
+	@cors_preflight method OPTIONS
+
+	# Match if Origin header is in allowed list (dynamically generated)
+	@allowed_origin {
+{{CORS_MATCHER_LINES}}	}
+
+	# Only set CORS headers for allowed origins
+	header @allowed_origin {
+		defer
+		Access-Control-Allow-Methods "GET, POST, PUT, DELETE, OPTIONS"
+		Vary Origin
+		Access-Control-Allow-Headers "Content-Type, Authorization, X-CSRF-Token, X-Workspace-Id"
+		Access-Control-Allow-Credentials "true"
+		Access-Control-Allow-Origin {header.origin}
+	}
+
+	handle @cors_preflight {
+		header {
+		Access-Control-Allow-Methods "GET, POST, PUT, PATCH, DELETE"
+		Access-Control-Max-Age "3600"
+		}
+		respond "" 204
+	}
+}
+
+{
+	# These ports match the docker-compose mappings (host 80->container 3080, host 443->container 3443).
+	# They are configurable via gateway_entrypoint.sh (GATEWAY_HTTP_PORT/GATEWAY_HTTPS_PORT).
+	http_port ${CADDY_HTTP_PORT}
+	https_port ${CADDY_HTTPS_PORT}
+
+	${CADDY_EMAIL_LINE}
+	${CADDY_AUTO_HTTPS_LINE}
+
+	order dify_audit before reverse_proxy
+	order dify_credential_patcher before reverse_proxy
+}
+
+{{HTTP_REDIRECT_BLOCKS}}
+
+${CADDY_CONSOLE_SITE_ADDR} {
+	${CADDY_TLS_DIRECTIVE}
+	header {
+		-Server
+		-X-Powered-By
+		-Via
+		Strict-Transport-Security "max-age=31536000;"
+		Content-Security-Policy "frame-ancestors 'none';"
+	}
+
+	route {
+		dify_audit "${MQ_REDIS_DSN}" 7
+
+		# WebSocket routing for workflow collaboration (Socket.IO). Defaults to
+		# api_websocket:5001 (collaboration compose profile, enabled by default);
+		# override via GATEWAY_SOCKET_IO_UPSTREAM.
+		@socketio path /socket.io /socket.io/*
+		handle @socketio {
+			reverse_proxy http://${CADDY_SOCKETIO_UPSTREAM}
+		}
+
+		# Handle credential patching - only for specific credential/info endpoints
+		handle /console/api/workspaces/current/tool-provider/builtin/* {
+				dify_credential_patcher "${MQ_REDIS_DSN}"
+				reverse_proxy http://api:5001
+		}
+		handle /console/api/workspaces/current/model-providers* {
+				dify_credential_patcher "${MQ_REDIS_DSN}"
+				reverse_proxy http://api:5001
+		}
+
+		handle /console/api/enterprise/* {
+			reverse_proxy http://dify-enterprise:8082
+		}
+
+		# Add explicit account path handling
+		handle /console/api/account/* {
+			reverse_proxy http://api:5001
+		}
+
+		handle /console/api/* {
+			reverse_proxy http://api:5001
+		}
+
+		handle /openapi/v1/* {
+			reverse_proxy http://api:5001
+		}
+
+		handle /v1/* {
+			reverse_proxy http://api:5001
+		}
+
+		handle /api/enterprise/* {
+			reverse_proxy http://dify-enterprise:8082
+		}
+
+		handle /api/* {
+			reverse_proxy http://api:5001
+		}
+
+		handle /e/* {
+			reverse_proxy http://plugin_daemon:5002
+
+		}
+
+		handle /* {
+			reverse_proxy http://web:3000
+		}
+	}
+
+	encode zstd gzip
+
+	respond /test 200 {
+		body "OK"
+	}
+	reverse_proxy {
+		transport http {
+			dial_timeout ${GATEWAY_TRANSPORT_DIAL_TIMEOUT}
+			keepalive ${GATEWAY_TRANSPORT_KEEPALIVE}
+			keepalive_interval ${GATEWAY_TRANSPORT_KEEPALIVE_INTERVAL}
+			#       tls_trusted_ca_certs /etc/ssl/certs/ca-certificates.crt
+		}
+	}
+}
+
+${CADDY_ENTERPRISE_SITE_ADDR} {
+	import cors
+	${CADDY_TLS_DIRECTIVE}
+	header {
+		-Server
+		-X-Powered-By
+		-Via
+		Strict-Transport-Security "max-age=31536000;"
+		Content-Security-Policy "frame-ancestors 'none';"
+	}
+
+	route {
+		dify_audit "${MQ_REDIS_DSN}" 7
+
+		handle /v1/plugin-manager/* {
+			reverse_proxy http://dify-plugin-manager:8084
+		}
+
+		handle /v1/audit/* {
+			reverse_proxy http://dify-audit:8083
+		}
+
+		handle /v1/dashboard/api/rbac/* {
+			reverse_proxy http://dify-enterprise-rbac:8086
+		}
+
+		handle /admin-api/* {
+			reverse_proxy http://dify-enterprise:8082
+		}
+
+		handle /scim/* {
+			reverse_proxy http://dify-enterprise:8082
+		}
+
+		handle /v1/* {
+			reverse_proxy http://dify-enterprise:8082
+		}
+
+		handle /* {
+			reverse_proxy http://dify-enterprise-frontend:3000
+		}
+	}
+
+	encode zstd gzip
+
+	respond /test 200 {
+		body "OK"
+	}
+	reverse_proxy {
+		transport http {
+			dial_timeout ${GATEWAY_TRANSPORT_DIAL_TIMEOUT}
+			keepalive ${GATEWAY_TRANSPORT_KEEPALIVE}
+			keepalive_interval ${GATEWAY_TRANSPORT_KEEPALIVE_INTERVAL}
+			#       tls_trusted_ca_certs /etc/ssl/certs/ca-certificates.crt
+		}
+	}
+}
+
+${CADDY_APP_SITE_ADDR} {
+	${CADDY_TLS_DIRECTIVE}
+	header {
+		-Server
+		-X-Powered-By
+		-Via
+		Strict-Transport-Security "max-age=31536000;"
+	}
+	handle /api/enterprise/* {
+		reverse_proxy http://dify-enterprise:8082
+	}
+
+	handle /api/* {
+		reverse_proxy http://api:5001
+	}
+
+	handle /* {
+		reverse_proxy http://web:3000
+	}
+
+}
+
+${CADDY_FILE_SITE_ADDR} {
+	${CADDY_TLS_DIRECTIVE}
+	header {
+		-Server
+		-X-Powered-By
+		-Via
+	}
+	handle /files/* {
+		reverse_proxy http://api:5001
+	}
+}
+
+${CADDY_API_SITE_ADDR} {
+	${CADDY_TLS_DIRECTIVE}
+	header {
+		-Server
+		-X-Powered-By
+		-Via
+	}
+	handle /v1/* {
+		reverse_proxy http://api:5001
+	}
+	handle /mcp/* {
+		reverse_proxy http://api:5001
+	}
+	handle /openapi/v1/* {
+		reverse_proxy http://api:5001
+	}
+	# MCP OAuth discovery (RFC 8414, RFC 9728). Caddy answers ACME challenges before routing.
+	handle /.well-known/* {
+		reverse_proxy http://api:5001
+	}
+}
+
+${CADDY_TRIGGER_SITE_ADDR} {
+	${CADDY_TLS_DIRECTIVE}
+	header {
+		-Server
+		-X-Powered-By
+		-Via
+		Strict-Transport-Security "max-age=31536000;"
+		Content-Security-Policy "frame-ancestors 'none';"
+	}
+
+	route {
+		dify_audit "${MQ_REDIS_DSN}" 7
+
+		handle {
+			reverse_proxy http://api:5001
+		}
+	}
+
+	encode zstd gzip
+
+	respond /healthz 200 {
+		body "OK"
+	}
+	reverse_proxy {
+		transport http {
+			dial_timeout ${GATEWAY_TRANSPORT_DIAL_TIMEOUT}
+			keepalive ${GATEWAY_TRANSPORT_KEEPALIVE}
+			keepalive_interval ${GATEWAY_TRANSPORT_KEEPALIVE_INTERVAL}
+			#       tls_trusted_ca_certs /etc/ssl/certs/ca-certificates.crt
+		}
+	}
+}

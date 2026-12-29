@@ -1,0 +1,78 @@
+name: Release
+on:
+  push:
+    tags:
+      - "*"
+
+jobs:
+  Release:
+    name: Release Workflow
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check tag
+        id: tag
+        run: |
+          echo "Tag is ${{ github.ref_name }}"
+
+      - name: Configure Git
+        run: |
+          git config user.name "ghrunnerbot"
+          git config user.email "no-reply@dify.ai"
+
+      - name: Verify the generated KnowledgeFS bundle
+        run: make test-knowledge-fs
+
+      - name: Package Release with script ".github/scripts/package.sh"
+        run: |
+          chmod +x .github/scripts/package.sh
+          bash .github/scripts/package.sh
+        env:
+          TAG_NAME: ${{ github.ref_name }}
+
+      - name: Create release
+        id: create_release
+        uses: actions/create-release@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tag_name: ${{ github.ref_name }}
+          release_name: dify-${{ github.ref_name }}
+          draft: false
+          prerelease: false
+
+      - name: Upload release asset
+        uses: actions/upload-release-asset@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          upload_url: ${{ steps.create_release.outputs.upload_url }}
+          asset_path: /tmp/release/dify-docker-compose-${{ github.ref_name }}.tgz
+          asset_name: dify-docker-compose-${{ github.ref_name }}.tgz
+          asset_content_type: application/gzip
+
+      - name: Checkout to gh-pages
+        uses: actions/checkout@v4
+        with:
+          ref: gh-pages
+
+      - name: Copy release files to gh-pages
+        run: cp -r /tmp/release/dify-docker-compose-${{ github.ref_name }}.tgz .
+
+      - name: Generate necessary files
+        run: |
+          node index.js
+          node generate.js
+        env:
+          TAG_NAME: ${{ github.ref_name }}
+          SHA: ${{ github.sha }}
+
+      - uses: stefanzweifel/git-auto-commit-action@v5
+        with:
+          commit_message: "Update release and index.html"

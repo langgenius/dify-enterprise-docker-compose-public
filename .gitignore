@@ -1,0 +1,44 @@
+# If you prefer the allow list template instead of the deny list, see community template:
+# https://github.com/github/gitignore/blob/main/community/Golang/Go.AllowList.gitignore
+#
+# Binaries for programs and plugins
+*.exe
+*.exe~
+*.dll
+*.dylib
+
+# Test binary, built with `go test -c`
+*.test
+
+# Output of the go coverage tool, specifically when used with LiteIDE
+*.out
+
+# Dependency directories (remove the comment below to include it)
+# vendor/
+
+# Go workspace file
+go.work
+go.work.sum
+
+*.DS_Store
+
+# docker
+docker/volumes/app*
+docker/volumes/certbot*
+docker/volumes/db*
+docker/volumes/redis*
+docker/volumes/weaviate*
+docker/volumes/unstructured*
+docker/nginx/conf.d/default.conf
+docker/nginx/conf.d/enterprise.conf
+
+docker-compose.override.yaml
+docker/envs/enterprise/knowledge-fs.env
+
+# tarballs
+*.tar.gz
+*.tgz
+
+# python
+__pycache__/
+.worktrees/

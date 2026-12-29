@@ -1,0 +1,2 @@
+CREATE DATABASE enterprise;
+CREATE DATABASE audit;

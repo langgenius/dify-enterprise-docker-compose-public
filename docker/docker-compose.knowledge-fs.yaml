@@ -1,0 +1,124 @@
+# Opt in by merging this file with docker-compose.yaml. See doc/KnowledgeFS.md.
+x-knowledge-fs-runtime: &knowledge-fs-runtime
+  image: ${KNOWLEDGE_FS_API_IMAGE:-langgenius/dify-ee-knowledge-fs:3.14.0}
+  init: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+
+# Pass only the selected store's client settings to the embedded KnowledgeFS runtime.
+# Unsupported selectors have no client file and preserve the existing Dify proxy path.
+x-knowledge-fs-vector-client: &knowledge-fs-vector-client
+  path: ./envs/enterprise/knowledge-fs-vectorstores/${VECTOR_STORE-weaviate}.client.defaults
+  required: false
+
+x-knowledge-fs-client: &knowledge-fs-client
+  KNOWLEDGE_FS_ENABLED: "true"
+  KNOWLEDGE_FS_BASE_URL: https://${KNOWLEDGE_FS_TLS_HOST:?Set the hostname on the KnowledgeFS TLS certificate}
+  KNOWLEDGE_FS_CAPABILITY_V2_ENABLED: "true"
+  KNOWLEDGE_FS_CAPABILITY_V2_SIGNING_KID: ${KNOWLEDGE_FS_CAPABILITY_V2_SIGNING_KID:?Set the Dify signing key ID}
+  KNOWLEDGE_FS_CAPABILITY_V2_PRIVATE_KEY_PEM: ${KNOWLEDGE_FS_CAPABILITY_V2_PRIVATE_KEY_PEM:?Set the Dify RSA signing key}
+  KNOWLEDGE_FS_LIFECYCLE_WORKER_ENABLED: "true"
+  KNOWLEDGE_FS_INTEGRATED_PROVISION_READY: "true"
+  KNOWLEDGE_FS_LEGACY_ACL_FREEZE_READY: "true"
+  KNOWLEDGE_FS_BACKGROUND_WORKER_ENABLED: "false"
+
+services:
+  api:
+    env_file: [*knowledge-fs-vector-client]
+    environment: *knowledge-fs-client
+  worker:
+    env_file: [*knowledge-fs-vector-client]
+    environment: *knowledge-fs-client
+  worker_beat:
+    env_file: [*knowledge-fs-vector-client]
+    environment: *knowledge-fs-client
+  ssrf_proxy:
+    environment:
+      SSRF_PROXY_ALLOW_PRIVATE_DOMAINS: "${KNOWLEDGE_FS_TLS_HOST:?Set the KnowledgeFS TLS hostname} ${SSRF_PROXY_ALLOW_PRIVATE_DOMAINS:-}"
+
+  # A private HTTPS listener for Dify's production client and SSRF proxy.
+  knowledge_fs_tls:
+    image: langgenius/dify-ee-gateway:3.14.0
+    restart: unless-stopped
+    command: ["run", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile"]
+    environment:
+      KNOWLEDGE_FS_TLS_HOST: ${KNOWLEDGE_FS_TLS_HOST}
+    volumes:
+      - ./gateway_configs/knowledge-fs.Caddyfile:/etc/caddy/Caddyfile:ro
+      - ${KNOWLEDGE_FS_TLS_CERTS_DIR:?Set the directory containing fullchain.pem and privkey.pem}:/run/knowledge-fs-tls:ro
+    networks:
+      default:
+        aliases: [ "${KNOWLEDGE_FS_TLS_HOST}" ]
+
+  # The bundled image loads the Chinese GSE dictionary relative to its working directory.
+  weaviate:
+    working_dir: /go/pkg/mod
+    environment:
+      ENABLE_TOKENIZER_GSE_CH: ${WEAVIATE_ENABLE_TOKENIZER_GSE_CH:-true}
+
+  knowledge_fs_control_worker:
+    env_file: [*knowledge-fs-vector-client]
+    extends:
+      file: docker-compose.yaml
+      service: worker
+    environment:
+      <<: *knowledge-fs-client
+      MIGRATION_ENABLED: "false"
+      CELERY_WORKER_QUEUES: knowledge_fs_lifecycle,knowledge_fs_upgrade
+      CELERY_WORKER_POOL: prefork
+      CELERY_WORKER_CONCURRENCY: ${KNOWLEDGE_FS_CONTROL_WORKER_CONCURRENCY:-1}
+      CELERY_PREFETCH_MULTIPLIER: "1"
+    depends_on:
+      knowledge_fs:
+        condition: service_healthy
+
+  knowledge_fs_migrate:
+    <<: *knowledge-fs-runtime
+    restart: "no"
+    command: ["node", "migrate.mjs"]
+    environment:
+      DATABASE_URL: ${KNOWLEDGE_FS_MIGRATION_DATABASE_URL:-${KNOWLEDGE_FS_DATABASE_URL:?Set the dedicated KnowledgeFS database URL}}
+
+  # Replace the optional community service, including its profiles and env files.
+  knowledge_fs: !override
+    <<: *knowledge-fs-runtime
+    env_file:
+      - *knowledge-fs-vector-client
+      # Drop inactive Elasticsearch credentials without changing Dify's own configuration.
+      - path: ./envs/enterprise/knowledge-fs-vectorstores/${VECTOR_STORE-weaviate}.${ELASTICSEARCH_USE_CLOUD:-false}.auth
+        required: false
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      PORT: "8787"
+      DEPLOYMENT_EDITION: ENTERPRISE
+      DATABASE_URL: ${KNOWLEDGE_FS_DATABASE_URL:?Set the dedicated KnowledgeFS database URL}
+      DIFY_INNER_API_URL: ${PLUGIN_DIFY_INNER_API_URL:-http://api:5001}
+      DIFY_INNER_API_KEY: ${PLUGIN_DIFY_INNER_API_KEY:?Set PLUGIN_DIFY_INNER_API_KEY in .env}
+      ENTERPRISE_API_URL: ${ENTERPRISE_API_URL:-http://dify-enterprise:8082/inner/api}
+      ENTERPRISE_API_SECRET_KEY: ${ENTERPRISE_API_SECRET_KEY:?Set ENTERPRISE_API_SECRET_KEY in .env}
+      KNOWLEDGE_DATABASE_REPOSITORIES: "on"
+      KNOWLEDGE_DOCUMENT_COMPILATION_RUNTIME: "on"
+      KNOWLEDGE_BACKGROUND_EXECUTION: embedded
+      KNOWLEDGE_FS_CAPABILITY_V2_ENABLED: "true"
+      KNOWLEDGE_FS_CAPABILITY_V2_PUBLIC_JWKS: ${KNOWLEDGE_FS_CAPABILITY_V2_PUBLIC_JWKS:?Set the matching public RSA JWKS}
+      KNOWLEDGE_INTEGRATED_MODE_ENABLED: "true"
+      KNOWLEDGE_LEGACY_ACL_READ_ONLY: "true"
+      KNOWLEDGE_DIRECT_UPLOAD_ENABLED: "on"
+      DURABLE_DELETION_ENABLED: "on"
+      DURABLE_DELETION_HMAC_KEY_BASE64: ${DURABLE_DELETION_HMAC_KEY_BASE64:?Set a stable base64 HMAC key of at least 32 bytes}
+      UNSTRUCTURED_API_URL: ${KNOWLEDGE_FS_UNSTRUCTURED_API_URL:-http://unstructured:8000}
+      UNSTRUCTURED_API_KEY: ${KNOWLEDGE_FS_UNSTRUCTURED_API_KEY:-}
+    depends_on:
+      api:
+        condition: service_healthy
+      dify-enterprise:
+        condition: service_started
+      knowledge_fs_migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8787/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 60s

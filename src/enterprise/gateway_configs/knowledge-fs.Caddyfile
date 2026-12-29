@@ -1,0 +1,9 @@
+{
+	admin off
+	auto_https off
+}
+
+https://{$KNOWLEDGE_FS_TLS_HOST} {
+	tls /run/knowledge-fs-tls/fullchain.pem /run/knowledge-fs-tls/privkey.pem
+	reverse_proxy knowledge_fs:8787
+}
