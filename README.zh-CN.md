@@ -1,8 +1,8 @@
-# Dify Enterprise Legacy · Docker Compose
+# Dify Enterprise · Docker Compose
 
 [English](README.md) · **简体中文**
 
-本仓库提供生成、升级和发布旧版 Dify 企业版 Docker Compose 部署包的脚本与配置。
+本仓库提供生成、升级和发布 Dify 企业版 Docker Compose 部署包的脚本与配置。
 
 ## 许可与用途限制
 
@@ -37,4 +37,4 @@
 
 ## 相关仓库
 
-[企业版主仓库](https://github.com/langgenius/dify-enterprise-legacy-public) · [权限服务](https://github.com/langgenius/dify-rbac-legacy-public) · [Helm](https://github.com/langgenius/dify-enterprise-legacy-helm-public)
+[企业版主仓库](https://github.com/langgenius/dify-enterprise-public) · [权限服务](https://github.com/langgenius/dify-rbac-public) · [Helm](https://github.com/langgenius/dify-enterprise-helm-public)

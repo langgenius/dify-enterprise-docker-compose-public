@@ -1,8 +1,8 @@
-# Dify Enterprise Legacy · Docker Compose
+# Dify Enterprise · Docker Compose
 
 **English** · [简体中文](README.zh-CN.md)
 
-Use these scripts and configuration files to generate, upgrade and publish Docker Compose bundles for Dify Enterprise Legacy.
+Use these scripts and configuration files to generate, upgrade and publish Docker Compose bundles for Dify Enterprise.
 
 ## License and permitted uses
 
@@ -39,4 +39,4 @@ See the [KnowledgeFS deployment guide](doc/KnowledgeFS.md) to enable the optiona
 
 ## Related repositories
 
-[Enterprise](https://github.com/langgenius/dify-enterprise-legacy-public) · [RBAC](https://github.com/langgenius/dify-rbac-legacy-public) · [Helm](https://github.com/langgenius/dify-enterprise-legacy-helm-public)
+[Enterprise](https://github.com/langgenius/dify-enterprise-public) · [RBAC](https://github.com/langgenius/dify-rbac-public) · [Helm](https://github.com/langgenius/dify-enterprise-helm-public)
